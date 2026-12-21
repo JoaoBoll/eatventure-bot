@@ -24,6 +24,7 @@ from core.battery import BatteryMonitor         # noqa: E402
 from core import state_machine as sm            # noqa: E402
 from core.metrics import DurationMeter, RateMeter  # noqa: E402
 from vision.detector import Detector            # noqa: E402
+from vision.template_updater import DefaultTemplateScanner  # noqa: E402
 from vision.worker import VisionWorker          # noqa: E402
 
 IMAGE = ROOT / "tests" / "images" / "eatventure.png"
@@ -645,7 +646,7 @@ def test_proporcao_diferente_nao_encolhe_o_template():
         f"largura idêntica tem de dar escala 1.0, deu {escala}"
     )
 
-    detector = Detector(learn_resolution_templates=False)
+    detector = DefaultTemplateScanner(Detector(learn_resolution_templates=False))
 
     deteccoes = detector.detect(frame)
 
@@ -670,7 +671,7 @@ def test_proporcao_diferente_nao_encolhe_o_template():
             "o critério antigo deveria encolher o template"
         )
 
-        assert not Detector(learn_resolution_templates=False).detect(frame), (
+        assert not DefaultTemplateScanner(Detector(learn_resolution_templates=False)).detect(frame), (
             "se o critério antigo também detecta, este teste "
             "não está medindo o que diz medir"
         )
@@ -686,7 +687,8 @@ def test_resolucao_proporcional_continua_valendo():
 
     base = cv2.imread(str(IMAGE))
 
-    esperado = Detector(learn_resolution_templates=False).detect(base)
+    detector = DefaultTemplateScanner(Detector(learn_resolution_templates=False))
+    esperado = detector.detect(base)
 
     assert esperado, "nem detectou na referência"
 
@@ -709,7 +711,7 @@ def test_resolucao_proporcional_continua_valendo():
 
         assert abs(escala - fator) < 0.01, (largura, escala)
 
-        deteccoes = Detector(learn_resolution_templates=False).detect(frame)
+        deteccoes = detector.detect(frame)
 
         assert deteccoes, f"não detectou em {largura}x{altura}"
 
@@ -725,7 +727,7 @@ def test_referencia_mantem_escalas_para_zoom_em_cache():
 
     from core.config import REFERENCE_HEIGHT, REFERENCE_WIDTH
 
-    detector = Detector(learn_resolution_templates=False)
+    detector = DefaultTemplateScanner(Detector(learn_resolution_templates=False))
 
     originais = len(detector.templates)
 

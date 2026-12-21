@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
 from vision import detector as vd  # noqa: E402
+from vision.template_updater import DefaultTemplateScanner  # noqa: E402
 
 
 class DetectorResolutionTests(unittest.TestCase):
@@ -69,18 +70,18 @@ class DetectorResolutionTests(unittest.TestCase):
                 (240, 108, (30, 36)),
             ):
                 with self.subTest(resolution=(width, height)):
-                    template = self.detector._templates_for(width, height)["synthetic"][0]
+                    template = self.detector._defaults_for(width, height)["synthetic"][0]
                     self.assertEqual((template["width"], template["height"]), expected)
 
     def test_legacy_default_uses_reference_scale(self):
         self.detector.templates = [self.template()]
         with patch.object(vd, "TEMPLATE_SCALE_STEPS", (1.0,)):
-            template = self.detector._templates_for(72, 160)["synthetic"][0]
+            template = self.detector._defaults_for(72, 160)["synthetic"][0]
         self.assertEqual((template["width"], template["height"]), (13, 16))
 
     def test_reference_keeps_zoom_variants(self):
         self.detector.templates = [self.template()]
-        templates = self.detector._templates_for(108, 240)["synthetic"]
+        templates = self.detector._defaults_for(108, 240)["synthetic"]
         self.assertEqual(len(templates), len(vd.TEMPLATE_SCALE_STEPS))
         self.assertNotIn("escala", self.detector.templates[0])
 
@@ -96,7 +97,7 @@ class DetectorResolutionTests(unittest.TestCase):
 
     def test_calibration_uses_last_variant_when_it_is_best(self):
         self.detector.templates = [self.template()]
-        templates = self.detector._templates_for(108, 240)["synthetic"]
+        templates = self.detector._defaults_for(108, 240)["synthetic"]
         active = {}
         for index, template in enumerate(templates):
             self.detector._anota_escala(active, template, 0.8 + index * 0.04, 10.0)
@@ -108,7 +109,7 @@ class DetectorResolutionTests(unittest.TestCase):
 
     def test_missing_variants_complete_calibration(self):
         self.detector.templates = [self.template()]
-        templates = self.detector._templates_for(108, 240)["synthetic"]
+        templates = self.detector._defaults_for(108, 240)["synthetic"]
         active = {}
         self.detector._anota_escala(active, templates[0], 0.99, 10.0)
         for template in templates[1:]:
@@ -127,7 +128,7 @@ class DetectorResolutionTests(unittest.TestCase):
             self.template("72x160_item_001.png"),
             self.template("108x240_item_001.png"),
         ]
-        templates = self.detector._templates_for(108, 240)["synthetic"]
+        templates = self.detector._defaults_for(108, 240)["synthetic"]
         active = {}
         first = templates[:len(vd.TEMPLATE_SCALE_STEPS)]
         for template in first:
@@ -140,27 +141,29 @@ class DetectorResolutionTests(unittest.TestCase):
     def test_tiny_discarded_variants_do_not_block_calibration(self):
         self.detector.templates = [self.template(image=self.image[:4, :4])]
         with patch.object(vd, "TEMPLATE_SCALE_STEPS", (0.5, 1.0, 1.5)):
-            templates = self.detector._templates_for(108, 240)["synthetic"]
+            templates = self.detector._defaults_for(108, 240)["synthetic"]
         self.assertEqual([item["indice_escala"] for item in templates], [0, 1])
         self.assertTrue(all(item["total_escalas"] == 2 for item in templates))
 
     def test_detection_survives_scale_lock_and_recalibrates_after_dry_frames(self):
         self.detector.templates = [self.template()]
+        scanner = DefaultTemplateScanner(self.detector)
+        self.addCleanup(scanner.stop)
         scaled = cv2.resize(self.image, (13, 16), interpolation=cv2.INTER_AREA)
         frame = np.zeros((160, 72, 3), dtype=np.uint8)
         frame[45:61, 22:35] = scaled
 
         for _ in range(3):
-            detections = self.detector.detect(frame, categories=["synthetic"])
+            detections = scanner.detect(frame, categories=["synthetic"])
             self.assertTrue(detections)
             self.assertEqual((detections[0]["x"], detections[0]["y"]), (22, 45))
             self.assertEqual((detections[0]["width"], detections[0]["height"]), (13, 16))
 
-        self.assertEqual(self.detector.last_searched, 1)
+        self.assertEqual(scanner.last_searched, 1)
         for _ in range(vd.ESCALA_LIBERA_SECAS):
-            self.assertEqual(self.detector.detect(np.zeros_like(frame), ["synthetic"]), [])
-        self.assertFalse(self.detector._escala_ativa[((72, 160), "synthetic")])
-        self.assertTrue(self.detector.detect(frame, ["synthetic"]))
+            self.assertEqual(scanner.detect(np.zeros_like(frame), ["synthetic"]), [])
+        self.assertFalse(scanner._escala_ativa[((72, 160), "synthetic")])
+        self.assertTrue(scanner.detect(frame, ["synthetic"]))
 
     def test_resolution_name_requires_positive_dimensions(self):
         self.assertEqual(self.detector._parse_resolution_dir_name("1080x2400"), (1080, 2400))

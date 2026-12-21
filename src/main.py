@@ -619,7 +619,6 @@ def _run_device(args, runtime, device_id, hardware, session_should_stop):
     else:
         detector = Detector(
             block_regions=[*config.BLOCK_REGIONS, *terminal_blocks],
-            layout_only=args.layout_only,
             learn_resolution_templates=False if args.layout_only else None,
         )
     logger.info(t("messages.detection_mode"), args.detector)

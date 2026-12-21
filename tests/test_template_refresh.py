@@ -240,7 +240,6 @@ class TemplateRefreshTests(unittest.TestCase):
         self.assertEqual(self.detector._resolution_templates, {})
 
     def test_foreground_uses_only_resolution_templates(self):
-        self.detector.layout_only = True
         self.detector.templates = [
             self.make_template("72x160_item_001.png"),
             self.make_template("108x240_item_001.png"),
@@ -272,8 +271,7 @@ class TemplateRefreshTests(unittest.TestCase):
 
         self.assertIs(learned[0], override)
         self.assertEqual(learned, [override])
-        self.assertTrue(other)
-        self.assertTrue(all(item["origin"] == "default" for item in other))
+        self.assertEqual(other, [])
 
 
 if __name__ == "__main__":

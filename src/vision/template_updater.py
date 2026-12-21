@@ -1,9 +1,9 @@
 """Gera e atualiza templates por resolução a partir dos defaults."""
 
 from itertools import chain
+import time
 
-import cv2
-
+from core import config
 from vision.detector import Detector
 
 
@@ -14,6 +14,7 @@ class DefaultTemplateScanner(Detector):
         self._parent_defaults_generation = -1
         self._discovery_selection = None
         self._discovery_seen = {}
+        self._refresh_at = {}
         self._discovery_round = 0
         self.discovery_progress = (0, 0)
         self.discovery_missing = True
@@ -42,6 +43,7 @@ class DefaultTemplateScanner(Detector):
         self._default_variants_cache.clear()
         self._defaults_selection.clear()
         self._discovery_seen.clear()
+        self._refresh_at.clear()
         self._discovery_round = 0
         self._roi_cache.clear()
         self._escala_ativa.clear()
@@ -63,27 +65,7 @@ class DefaultTemplateScanner(Detector):
 
     def _color_similarity(self, frame, template, x, y):
         crop = frame[y:y + template["height"], x:x + template["width"]]
-        reference = template["image"]
-        if crop.shape != reference.shape:
-            return 0.0
-
-        # A correlação pode continuar alta sobre uma tela escurecida.
-        # Limita diferenças espalhadas e oclusões localizadas, como texto.
-        difference = cv2.absdiff(crop, reference).max(axis=2)
-        valid = template["mask_valid"]
-        if valid is not None:
-            difference = difference[valid]
-        if (
-            not difference.size
-            or difference.mean() > 24
-            or (difference > 48).mean() > 0.10
-        ):
-            return 0.0
-
-        mask = template["mask"]
-        _, crop_contrast = cv2.meanStdDev(crop, mask=mask)
-        _, reference_contrast = cv2.meanStdDev(reference, mask=mask)
-        if crop_contrast.mean() < 0.60 * reference_contrast.mean():
+        if self._crop_difference(crop, template) is None:
             return 0.0
 
         return super()._color_similarity(frame, template, x, y)
@@ -117,11 +99,20 @@ class DefaultTemplateScanner(Detector):
         pool = templates if self._discovery_round % 4 == 0 else [
             item for item in templates if item["category"] in priority
         ] or templates
-        missing = self._discovery_round % 3 != 0
-        group = [
-            item for item in pool
-            if ((item["category"], self._base_name(item["name"])) not in known) == missing
-        ] or pool
+        group = [item for item in pool if (item["category"], self._base_name(item["name"])) not in known]
+        now = time.monotonic()
+        refresh_due = now - self._refresh_at.get(context, float("-inf")) >= config.TEMPLATE_REFRESH_INTERVAL
+        if refresh_due and (not group or self._discovery_round % 4 == 0):
+            refresh = [
+                item for item in pool
+                if (item["category"], self._base_name(item["name"])) in known
+            ]
+            if refresh:
+                group = refresh
+                self._refresh_at[context] = now
+        if not group:
+            self.last_searched = self.last_total = 0
+            return [], ()
 
         def identity(item):
             return item["category"], item["name"]

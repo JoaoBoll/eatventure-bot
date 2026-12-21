@@ -338,6 +338,9 @@ VISION_FAILURE_LIMIT = 5
 LEARN_RESOLUTION_TEMPLATES = True
 TEMPLATE_REFRESH_INTERVAL = 2.0
 TEMPLATE_DISCOVERY_INTERVAL = 0.1
+# Pratos variam um pouco com iluminação e bordas animadas do jogo.
+TEMPLATE_CROP_DEFAULT_LIMITS = (24, 0.10)
+TEMPLATE_CROP_LIMITS = {"food": (30, 0.15)}
 
 # Recortes aprendidos entram em uso imediatamente na memória. O disco só
 # recebe checkpoints periódicos, reduzindo escrita repetida no SSD.

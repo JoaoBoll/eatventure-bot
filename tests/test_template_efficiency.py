@@ -97,7 +97,7 @@ class TemplateEfficiencyTests(unittest.TestCase):
         self.assertIs(cached, selected)
         self.assertEqual((box["width"], box["height"]), (10, 12))
 
-    def test_partial_foreground_builds_only_missing_defaults(self):
+    def test_partial_foreground_uses_only_generated_templates(self):
         self.detector.templates = [
             self.template("72x160_item_001.png"),
             self.template("108x240_item_001.png"),
@@ -111,13 +111,10 @@ class TemplateEfficiencyTests(unittest.TestCase):
         ) as rescale:
             selected = self.detector._templates_for(*self.key)
 
-        self.assertEqual(self.rescaled_keys(rescale.call_args_list), {
-            ("box", "item_002.png"), ("food", "item_001.png"),
-        })
-        self.assertEqual(set(selected), {"box", "food"})
+        rescale.assert_not_called()
+        self.assertEqual(set(selected), {"box"})
+        self.assertEqual(len(selected["box"]), 1)
         self.assertIs(selected["box"][0], override)
-        self.assertEqual(len(selected["box"]), 1 + len(vd.TEMPLATE_SCALE_STEPS))
-        self.assertEqual(len(selected["food"]), len(vd.TEMPLATE_SCALE_STEPS))
 
     def test_background_builds_all_defaults_and_reuses_existing_variants(self):
         self.detector.templates = [

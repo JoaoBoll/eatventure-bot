@@ -38,6 +38,12 @@ class FidelityPolicyTests(unittest.TestCase):
         self.assertIsNone(self.detector._crop_fidelity(overlay, self.reference))
         self.assertIsNone(self.detector._crop_fidelity(self.image // 2, self.reference))
 
+    def test_food_tolerates_valid_rendering_difference(self):
+        reference = self.detector._build_template("food", "item.png", self.image, None, "default")
+        brighter = (self.image.astype(np.uint16) + 25).astype(np.uint8)
+        self.assertIsNotNone(self.detector._crop_fidelity(brighter, reference))
+        self.assertIsNone(self.detector._crop_fidelity(brighter, self.reference))
+
     def test_existing_crop_wins_against_worse_candidate_even_if_metadata_is_wrong(self):
         old = self.detector._build_template("box", "item.png", self.image.copy(), None, "override")
         self.detector._resolution_templates[(100, 200)] = {"box": [old]}
@@ -70,10 +76,25 @@ class FidelityPolicyTests(unittest.TestCase):
         scanner = DefaultTemplateScanner(self.detector)
         self.addCleanup(scanner.stop)
         frame = np.zeros((200, 100, 3), dtype=np.uint8)
-        with patch.object(scanner, "detect", return_value=[]):
+        with (patch.object(scanner, "detect", return_value=[]),
+              patch("vision.template_updater.config.TEMPLATE_REFRESH_INTERVAL", 0)):
             for _ in range(48):
                 scanner.detect_discovery(frame, ["box"])
         self.assertEqual(scanner.discovery_progress, (16, 16))
+
+    def test_covered_templates_respect_refresh_interval(self):
+        self.detector.templates = [self.reference]
+        self.detector._resolution_templates[(100, 200)] = {"box": [self.reference]}
+        scanner = DefaultTemplateScanner(self.detector)
+        self.addCleanup(scanner.stop)
+        frame = np.zeros((200, 100, 3), dtype=np.uint8)
+        with (patch.object(scanner, "detect", return_value=[]) as detect,
+              patch("vision.template_updater.config.TEMPLATE_REFRESH_INTERVAL", 2.0),
+              patch("vision.template_updater.time.monotonic", side_effect=(10.0, 10.1, 12.0))):
+            scanner.detect_discovery(frame)
+            scanner.detect_discovery(frame)
+            scanner.detect_discovery(frame)
+        self.assertEqual(detect.call_count, 2)
 
     def test_partial_search_requests_full_scan_before_exploring(self):
         detector = Mock(spec=["request_full_scan"])

@@ -96,9 +96,7 @@ class Detector:
         coarse_scale=COARSE_SCALE,
         coarse_margin=COARSE_MARGIN,
         learn_resolution_templates=None,
-        layout_only=False,
     ):
-        self.layout_only = layout_only
         self.learn_resolution_templates = (
             LEARN_RESOLUTION_TEMPLATES
             if learn_resolution_templates is None
@@ -1017,7 +1015,7 @@ class Detector:
         )
 
     def _templates_for(self, frame_width, frame_height):
-        """Prioriza recortes nativos e usa defaults para identidades ainda não aprendidas."""
+        """Retorna os templates nativos da resolução do frame."""
 
         chave = (frame_width, frame_height)
 
@@ -1047,20 +1045,6 @@ class Detector:
             categoria: list(lista)
             for categoria, lista in (extras or {}).items()
         }
-
-        if not self.layout_only:
-            conhecidos = {
-                (categoria, self._base_name(template["name"]))
-                for categoria, lista in cacheados.items()
-                for template in lista
-            }
-            faltantes = [
-                template for template in self.templates
-                if (template["category"], self._base_name(template["name"])) not in conhecidos
-            ]
-            if faltantes:
-                for categoria, lista in self._defaults_for(frame_width, frame_height, faltantes).items():
-                    cacheados.setdefault(categoria, []).extend(lista)
 
         with self._learn_lock:
 
@@ -1279,20 +1263,33 @@ class Detector:
             mask = cv2.resize(mask, (width, height), interpolation=cv2.INTER_NEAREST)
         return self._build_template(reference["category"], reference["name"], image, mask, "default")
 
-    def _crop_fidelity(self, crop, reference):
+    def _crop_difference(self, crop, reference):
         if crop.shape != reference["image"].shape:
             return None
         difference = cv2.absdiff(crop, reference["image"]).max(axis=2)
         valid = reference["mask_valid"]
         if valid is not None:
             difference = difference[valid]
-        if not difference.size or difference.mean() > 24 or (difference > 48).mean() > 0.10:
+        if not difference.size:
+            return None
+        mean_limit, fraction_limit = config.TEMPLATE_CROP_LIMITS.get(
+            reference["category"], config.TEMPLATE_CROP_DEFAULT_LIMITS,
+        )
+        mean_difference = float(difference.mean())
+        if mean_difference > mean_limit or (difference > 48).mean() > fraction_limit:
             return None
         mask = reference["mask"]
         _, crop_contrast = cv2.meanStdDev(crop, mask=mask)
         _, reference_contrast = cv2.meanStdDev(reference["image"], mask=mask)
         if crop_contrast.mean() < 0.60 * reference_contrast.mean():
             return None
+        return mean_difference
+
+    def _crop_fidelity(self, crop, reference):
+        difference = self._crop_difference(crop, reference)
+        if difference is None:
+            return None
+        mask = reference["mask"]
         minimum_color = CATEGORY_COLOR_THRESHOLDS.get(reference["category"], self.color_threshold)
         if self._color_similarity(crop, reference, 0, 0) < minimum_color:
             return None
@@ -1305,7 +1302,7 @@ class Detector:
             reference["category"], self._base_name(reference["name"]),
         ):
             return None
-        return min(float(np.clip(score, 0.0, 1.0)), 1.0 - float(difference.mean()) / 255.0)
+        return min(float(np.clip(score, 0.0, 1.0)), 1.0 - difference / 255.0)
 
     def learn_action(self, frame, detection):
         """Aprende somente a detecção que originou uma ação executada."""
