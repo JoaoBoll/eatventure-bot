@@ -49,8 +49,7 @@ HELPER = "HELPER"
 # (a primeira categoria encontrada é a única executada no
 # frame); next_state None mantém o estado atual.
 
-# As regras de NORMAL ainda permitem reagir a estes sinais quando uma
-# varredura sem filtro os fornece.
+# Sinais que ainda permitem agir no painel de comida após o timeout.
 FOOD_PANEL_CATEGORIES = frozenset({"gray_max", "gray_coin", "up_food"})
 
 NORMAL_RULES = [
@@ -291,9 +290,6 @@ class StateMachine:
         categories = []
 
         for category, _, _ in rules:
-
-            if self.state == NORMAL and category in FOOD_PANEL_CATEGORIES:
-                continue
 
             if category not in categories:
 
@@ -936,8 +932,11 @@ class StateMachine:
             return False
 
         # Um toque ativo tem os prazos próprios de check_food_timeout().
-        if self.state == FOOD and self.up_food_wait_start is not None:
-            return False
+        if self.state == FOOD:
+            if self.up_food_wait_start is not None:
+                return False
+            if any(item["category"] in FOOD_PANEL_CATEGORIES for item in (detections or [])):
+                return False
 
         timeout = STATE_TIMEOUTS.get(self.state)
 
@@ -948,6 +947,8 @@ class StateMachine:
 
         if elapsed < timeout:
             return False
+        if self.state == FOOD and (detections is None or not self._can_act()):
+            return True
 
         logger.warning(
             t("messages.state_timeout"),
@@ -955,9 +956,15 @@ class StateMachine:
             elapsed,
         )
 
-        if self.state == FOOD and self._food_target is not None:
-            self._register_food_failure(self._food_target)
-            self._food_target = None
+        if self.state == FOOD:
+            target = self._food_target
+            if (
+                self._act("dismiss", None, NORMAL)
+                and target is not None
+                and not self._last_was_swipe
+            ):
+                self._register_food_failure(target)
+            return True
 
         if self.state == RENOVATE:
             close = self._find(detections or [], "close")

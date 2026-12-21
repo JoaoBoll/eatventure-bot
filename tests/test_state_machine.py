@@ -450,6 +450,18 @@ def test_food_indisponivel_e_ignorado_apos_fechar_o_painel():
         assert machine._find([alvo], "food") is alvo
 
 
+def test_food_processa_max_detectado_apos_timeout():
+    machine, actions, clock = build()
+    alvo = detection("food")
+    machine.update([alvo])
+    clock.advance(STATE_TIMEOUTS[sm.FOOD] + 0.1)
+    machine.update([detection("gray_max")])
+
+    assert actions.actions == ["food", "gray_max"]
+    assert machine.state == sm.NORMAL
+    assert machine._find([alvo], "food") is None
+
+
 def test_dispensa_em_food_acontece_antes_de_desistir():
     """
     Em FOOD, a dispensa tem de ser avaliada ANTES do _wait_or_give_up, que
@@ -620,7 +632,10 @@ def test_food_sem_up_food_nao_adia_a_exploracao():
     clock.advance(STATE_TIMEOUTS["FOOD"] + 0.1)
     machine.check_food_timeout()
 
+    assert machine.state == sm.FOOD
+    machine.update([])
     assert machine.state == sm.NORMAL, machine.state
+    assert actions.actions == ["food", "dismiss"]
 
 
 def test_food_novamente_sem_up_food_preserva_ritmo_do_swipe():
@@ -638,15 +653,17 @@ def test_food_novamente_sem_up_food_preserva_ritmo_do_swipe():
     assert machine.state == sm.NORMAL, machine.state
     assert not machine.explore_found
 
+    clock.advance(0.1)
     machine.update([detection("food")])
 
-    assert actions.actions == ["food", "food"], actions.actions
+    assert actions.actions == ["food", "dismiss", "food"], actions.actions
     assert machine.state == sm.FOOD, machine.state
     assert machine.swipe_count == 2, machine.swipe_count
     assert not machine.explore_found
 
     clock.advance(STATE_TIMEOUTS["FOOD"] + 0.1)
     machine.update([])
+    clock.advance(0.1)
     machine.update([])
 
     assert machine.swipe_count == 3, machine.swipe_count
@@ -890,7 +907,6 @@ def test_categorias_vem_na_ordem_da_prioridade():
     esperada = [
         category
         for category, _, _ in sm.NORMAL_RULES
-        if category not in {"gray_coin", "gray_max", "up_food"}
     ]
     assert "accept_delivery" not in categorias
 
@@ -1309,10 +1325,11 @@ def test_food_que_nunca_abre_upgrade_e_ignorado_apos_limite():
         clock.advance(STATE_TIMEOUTS[sm.FOOD] + 0.1)
         machine.update([])
         assert machine.state == sm.NORMAL
+        clock.advance(max(machine.action_cooldown, machine.action_settle) + 0.1)
 
     machine.update([alvo])
 
-    assert actions.actions == ["food"] * FOOD_MAX_ATTEMPTS
+    assert actions.actions == ["food", "dismiss"] * FOOD_MAX_ATTEMPTS
     assert machine._find([alvo], "food") is None
 
 
