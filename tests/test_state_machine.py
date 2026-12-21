@@ -426,6 +426,30 @@ def test_gray_coin_dispensa_como_o_gray_max():
         assert machine.state == sm.NORMAL, machine.state
 
 
+def test_food_indisponivel_e_ignorado_apos_fechar_o_painel():
+    for categoria in ("gray_max", "gray_coin"):
+        machine, actions, clock = build()
+        machine.action_cooldown = 0.0
+        machine.action_settle = 0.0
+        machine.exploration_delay = 1_000.0
+        alvo = detection("food", x=100)
+        outro = detection("food", x=400)
+
+        machine.update([alvo])
+        clock.advance(1.0)
+        machine.update([detection(categoria)])
+        assert machine.state == sm.NORMAL
+        assert machine._find([alvo], "food") is None
+
+        clock.advance(1.0)
+        machine.update([alvo, outro])
+        assert actions.actions == ["food", categoria, "food"]
+        assert machine._food_target is outro
+
+        machine._reset_food_tracking()
+        assert machine._find([alvo], "food") is alvo
+
+
 def test_dispensa_em_food_acontece_antes_de_desistir():
     """
     Em FOOD, a dispensa tem de ser avaliada ANTES do _wait_or_give_up, que

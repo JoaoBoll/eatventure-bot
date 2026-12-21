@@ -196,10 +196,8 @@ class StateMachine:
         self._food_target = None
         self._food_recovering = False
 
-        # Itens de "food" que esgotaram UP_FOOD_WAIT em
-        # FOOD_MAX_ATTEMPTS tentativas seguidas — ignorados até o
-        # próximo swipe real, senão o bot tenta o mesmo item para
-        # sempre (achar sempre adia o swipe).
+        # Itens indisponíveis ou que esgotaram as tentativas de upgrade.
+        # São ignorados até o próximo swipe real, que muda a posição na tela.
         self._ignored_food = []
 
         # Última desistência (item + quantas vezes seguidas), para
@@ -989,9 +987,15 @@ class StateMachine:
 
             if deteccao is not None:
 
-                # self._delay_exploration()
-
-                self._act(acao, deteccao, NORMAL)
+                target = self._food_target
+                if (
+                    self._act(acao, deteccao, NORMAL)
+                    and target is not None
+                    and not self._last_was_swipe
+                ):
+                    self._ignored_food.append(target)
+                    self._food_fail_target = None
+                    self._food_fail_count = 0
 
                 return
 
@@ -1137,7 +1141,7 @@ class StateMachine:
         return None
 
     def _is_ignored_food(self, detection):
-        """Mesmo item de um 'food' que já esgotou UP_FOOD_WAIT sem up_food (mesma posição na tela, comparada por IoU já que a tela não se move fora de um swipe)."""
+        """Verifica se o item ocupa uma área já ignorada nesta posição da tela."""
 
         return any(
             self._iou(detection, ignored) >= FOOD_IGNORE_IOU
