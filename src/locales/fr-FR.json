@@ -1027,6 +1027,7 @@
     "training_samples": "Exemples par entraînement",
     "training_processes": "Processus d'entraînement",
     "pause_during_training": "Mettre le bot en pause pendant l'entraînement",
+    "delivery_enabled": "Récupérer les livraisons",
     "action_interval": "Intervalle entre les actions (s)",
     "wait_after_action": "Délai après une action (s)",
     "swipe_x": "Balayage : position horizontale",

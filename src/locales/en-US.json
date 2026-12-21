@@ -1027,6 +1027,7 @@
     "training_samples": "Samples per training run",
     "training_processes": "Training processes",
     "pause_during_training": "Pause bot during training",
+    "delivery_enabled": "Collect deliveries",
     "action_interval": "Action interval (s)",
     "wait_after_action": "Wait after action (s)",
     "swipe_x": "Swipe: horizontal position",

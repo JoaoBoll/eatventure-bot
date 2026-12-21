@@ -11,6 +11,7 @@ from core.config import (
     ACTION_COOLDOWN,
     ACTION_SETTLE,
     CYCLE_CATEGORIES,
+    DELIVERY_ENABLED,
     DISMISS_ACTIONS,
     DISMISS_ATTEMPTS_BEFORE_SCROLL,
     EXPLORATION_DELAY,
@@ -137,6 +138,10 @@ class StateMachine:
         # Gravador do dataset de treino. None = não grava.
         self.recorder = recorder
         self.detector = detector
+
+        self._state_rules = dict(STATE_RULES)
+        if not DELIVERY_ENABLED:
+            self._state_rules[NORMAL] = [rule for rule in NORMAL_RULES if rule[0] != "delivery"]
 
         self.state = NORMAL
         self.state_entered = time.monotonic()
@@ -283,7 +288,7 @@ class StateMachine:
             button = "while_up_food" if self.up_food_wait_start is not None else "up_food"
             return ["gray_max", "gray_coin", button]
 
-        rules = STATE_RULES.get(self.state, NORMAL_RULES)
+        rules = self._state_rules.get(self.state, self._state_rules[NORMAL])
 
         categories = []
 
@@ -435,7 +440,7 @@ class StateMachine:
 
             acted = self._apply_rules(
                 detections,
-                STATE_RULES.get(self.state, NORMAL_RULES),
+                self._state_rules.get(self.state, self._state_rules[NORMAL]),
             )
 
             if not acted and any(item.get("_search_incomplete") for item in detections):

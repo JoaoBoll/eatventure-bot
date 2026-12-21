@@ -55,6 +55,7 @@ SETTING_SPECS = {
     "ai_train_batch_size": _spec("AI_TRAIN_BATCH_SIZE", t("messages.training_samples"), t("messages.collection_training"), "int", 1, 1000000, 1),
     "ai_train_jobs": _spec("AI_TRAIN_JOBS", t("messages.training_processes"), t("messages.collection_training"), "int", 1, 64, 1),
     "ai_pause_bot_while_training": _spec("AI_PAUSE_BOT_WHILE_TRAINING", t("messages.pause_during_training"), t("messages.collection_training"), "bool"),
+    "delivery_enabled": _spec("DELIVERY_ENABLED", t("messages.delivery_enabled"), t("messages.actions"), "bool"),
     "action_cooldown": _spec("ACTION_COOLDOWN", t("messages.action_interval"), t("messages.actions"), "float", 0.0, 60.0, 0.1),
     "action_settle": _spec("ACTION_SETTLE", t("messages.wait_after_action"), t("messages.actions"), "float", 0.0, 60.0, 0.1),
     "swipe_x": _spec("SWIPE_X", t("messages.swipe_x"), t("messages.actions"), "int", 0, 1080, 1),
