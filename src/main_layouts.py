@@ -110,7 +110,7 @@ def run_loop(capture, detector):
 
         # Timeout curto para a janela do OpenCV continuar respondendo
         # (e o ESC funcionar) mesmo se o stream travar.
-        frame, version, _timestamp = capture.get_frame(
+        frame, version, timestamp = capture.get_frame(
             since_version=last_version,
             timeout=0.2,
         )
@@ -129,9 +129,9 @@ def run_loop(capture, detector):
         last_version = version
 
         started = time.monotonic()
+        detector.queue_template_discovery(frame, timestamp=timestamp)
 
-        # categories=None: passa por TODAS as categorias, não só as do
-        # estado atual do jogo — é isso que dá cobertura ampla aos defaults.
+        # Sem filtro de estado, verifica os layouts nativos de todas as categorias.
         detections = detector.detect(frame)
 
         detect_duration.add(time.monotonic() - started)

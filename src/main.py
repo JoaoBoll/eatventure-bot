@@ -274,6 +274,7 @@ def run_loop(
     pause_label = None
     resume_floor = 0.0
     current_resolution = None
+    current_frame_size = None
     web_preview_time = window_preview_time = 0.0
     metrics_at = 0.0
     vision_metrics = {}
@@ -305,7 +306,7 @@ def run_loop(
                 }
             resumo = state_machine.summary()
             resumo.update(vision_metrics)
-            resumo["templates"] = detector.template_count()
+            resumo["templates"] = detector.template_count(*(current_frame_size or ()))
             resumo["dados_sessao"] = recorder.stats()["saved"] if recorder is not None else 0
             resumo["vision_error"] = vision.last_error
             resumo["detector_mode"] = getattr(detector, "mode", "templates")
@@ -320,6 +321,8 @@ def run_loop(
             )
             if current_resolution is not None:
                 resumo["resolution"] = current_resolution
+            if isinstance(actions.physical_size, tuple):
+                resumo["physical_resolution"] = "x".join(map(str, actions.physical_size))
             if pause_started is not None:
                 resumo["estado"] = pause_label or "PAUSADO"
             if runtime is not None:
@@ -405,15 +408,15 @@ def run_loop(
 
         last_version = version
 
-        # O frame pode vir reduzido pelo encoder/zoom do Android. A resolução
-        # exibida no painel deve ser a física do aparelho; o tamanho do frame
-        # continua sendo usado internamente para detecção e conversão de toque.
         altura_frame, largura_frame = frame.shape[:2]
-        resolution_width, resolution_height = actions.physical_size or (
-            largura_frame,
-            altura_frame,
-        )
-        current_resolution = f"{resolution_width}x{resolution_height}"
+        frame_size = (largura_frame, altura_frame)
+        if frame_size != current_frame_size:
+            current_frame_size = frame_size
+            current_resolution = f"{largura_frame}x{altura_frame}"
+            logger.info(
+                t("messages.scan_frame_resolution"),
+                current_resolution, detector.template_count(*frame_size),
+            )
 
         actions.set_frame_size(largura_frame, altura_frame)
 
@@ -614,7 +617,11 @@ def _run_device(args, runtime, device_id, hardware, session_should_stop):
         from vision.model_detector import ContinuousDetector
         detector = ContinuousDetector(block_regions=[*config.BLOCK_REGIONS, *terminal_blocks])
     else:
-        detector = Detector(block_regions=[*config.BLOCK_REGIONS, *terminal_blocks])
+        detector = Detector(
+            block_regions=[*config.BLOCK_REGIONS, *terminal_blocks],
+            layout_only=args.layout_only,
+            learn_resolution_templates=False if args.layout_only else None,
+        )
     logger.info(t("messages.detection_mode"), args.detector)
 
     vision = VisionWorker(detector)

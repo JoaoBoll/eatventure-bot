@@ -580,6 +580,7 @@
     "battery_level_unreadable": "La commande dumpsys battery ne renvoie pas de valeur « level » lisible",
     "long_press": "appui prolongé (%d, %d) -> %.1f s",
     "device_resolution": "Appareil : %dx%d",
+    "scan_frame_resolution": "Résolution de capture : %s — %d modèles natifs",
     "unknown_device_resolution": "Résolution de l'appareil inconnue ; valeur supposée : %dx%d",
     "touch_coordinates_scaled": "Image %dx%d ≠ appareil %dx%d — mise à l'échelle des coordonnées tactiles.",
     "unknown_action": "Action inconnue : %s",

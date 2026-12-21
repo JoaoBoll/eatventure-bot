@@ -96,7 +96,9 @@ class Detector:
         coarse_scale=COARSE_SCALE,
         coarse_margin=COARSE_MARGIN,
         learn_resolution_templates=None,
+        layout_only=False,
     ):
+        self.layout_only = layout_only
         self.learn_resolution_templates = (
             LEARN_RESOLUTION_TEMPLATES
             if learn_resolution_templates is None
@@ -655,8 +657,11 @@ class Detector:
 
         return cls._split_source(name)[1]
 
-    def template_count(self):
+    def template_count(self, frame_width=None, frame_height=None):
         with self._learn_lock:
+            if frame_width is not None and frame_height is not None:
+                categories = self._resolution_templates.get((frame_width, frame_height), {})
+                return sum(len(items) for items in categories.values())
             return sum(
                 len(items)
                 for categories in self._resolution_templates.values()
@@ -1012,7 +1017,7 @@ class Detector:
         )
 
     def _templates_for(self, frame_width, frame_height):
-        """Retorna apenas os templates nativos da resolução do frame."""
+        """Prioriza recortes nativos e usa defaults para identidades ainda não aprendidas."""
 
         chave = (frame_width, frame_height)
 
@@ -1042,6 +1047,20 @@ class Detector:
             categoria: list(lista)
             for categoria, lista in (extras or {}).items()
         }
+
+        if not self.layout_only:
+            conhecidos = {
+                (categoria, self._base_name(template["name"]))
+                for categoria, lista in cacheados.items()
+                for template in lista
+            }
+            faltantes = [
+                template for template in self.templates
+                if (template["category"], self._base_name(template["name"])) not in conhecidos
+            ]
+            if faltantes:
+                for categoria, lista in self._defaults_for(frame_width, frame_height, faltantes).items():
+                    cacheados.setdefault(categoria, []).extend(lista)
 
         with self._learn_lock:
 

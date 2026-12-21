@@ -87,6 +87,7 @@ class RuntimeTests(unittest.TestCase):
         with patch.object(main_layouts, "SHOW_AI_VISION", False):
             main_layouts.run_loop(self.capture([(frame, 1, 1.0)] * 2), detector)
         detector.detect.assert_called_once_with(frame)
+        detector.queue_template_discovery.assert_called_once_with(frame, timestamp=1.0)
 
     def test_config_dataset_save_e_respeitada_sem_flag(self):
         with ExitStack() as stack:

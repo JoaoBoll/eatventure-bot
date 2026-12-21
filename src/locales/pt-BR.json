@@ -580,6 +580,7 @@
     "battery_level_unreadable": "dumpsys battery sem 'level' legível",
     "long_press": "long press (%d, %d) -> %.1fs",
     "device_resolution": "Device: %dx%d",
+    "scan_frame_resolution": "Resolução da captura: %s — %d templates nativos",
     "unknown_device_resolution": "Resolução do device desconhecida, assumindo %dx%d",
     "touch_coordinates_scaled": "Frame %dx%d != device %dx%d — convertendo coordenadas de toque.",
     "unknown_action": "Ação desconhecida: %s",
