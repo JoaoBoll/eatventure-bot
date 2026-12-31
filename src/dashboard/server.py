@@ -33,18 +33,20 @@ LOCALES = Path(__file__).resolve().parents[1] / "locales"
 MAX_BODY = 300_000
 
 
-async def vision_stream_frames(request, supervisor, device_id, session_id, mode):
+async def vision_stream_frames(request, supervisor, device_id, session_id, mode, language=None):
     from starlette.concurrency import run_in_threadpool
 
+    language = language or locale()
     previous = None
     renewed_at = time.monotonic()
     while not await request.is_disconnected():
         started_at = time.monotonic()
         renew = started_at - renewed_at >= 2
         try:
-            frame = await run_in_threadpool(
-                supervisor.next_vision_frame, device_id, session_id, previous, renew, mode,
-            )
+            with locale_scope(language):
+                frame = await run_in_threadpool(
+                    supervisor.next_vision_frame, device_id, session_id, previous, renew, mode,
+                )
         except (KeyError, RuntimeError):
             return
         if renew:
@@ -475,7 +477,7 @@ def create_app(root=None, state_root=None, token=None, supervisor=None, require_
             raise ValueError(t("messages.invalid_preview_mode"))
         stream = await run_in_threadpool(supervisor.open_vision_stream, device_id, mode)
         return StreamingResponse(
-            vision_stream_frames(request, supervisor, stream["device_id"], stream["session_id"], mode),
+            vision_stream_frames(request, supervisor, stream["device_id"], stream["session_id"], mode, locale()),
             media_type="multipart/x-mixed-replace; boundary=frame",
             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
         )

@@ -1,7 +1,7 @@
 """Prévia web sob demanda, com autorização temporária por sessão."""
 
 import json
-from core.i18n import locale_scope, normalize_locale, t
+from core.i18n import DEFAULT_LOCALE, locale_scope, normalize_locale, t
 import logging
 import math
 import os
@@ -55,7 +55,7 @@ class FramePreview:
         self._owned_image = None
         self._active = False
         self._mode = "vision"
-        self._locale = "pt-BR"
+        self._locale = DEFAULT_LOCALE
         self._condition = threading.Condition(threading.RLock())
         self._write_lock = threading.RLock()
         self._publish_lock = threading.Lock()
@@ -128,7 +128,7 @@ class FramePreview:
         with self._condition:
             if self._stopped or not self._active or not time.time() < self._expires_at:
                 return False
-            self._pending = (frame, render)
+            self._pending = (frame, render, self._mode, self._locale)
             self._start_locked()
             self._condition.notify()
             return True
@@ -158,13 +158,13 @@ class FramePreview:
                 if clear:
                     self.clear()
                 if pending is not None:
-                    frame, render = pending
+                    frame, render, mode, language = pending
                     try:
-                        if render is not None:
-                            with locale_scope(self.language()):
+                        if render is not None and mode == "vision":
+                            with locale_scope(language):
                                 frame = render(frame)
                         if frame is not None:
-                            self.publish(frame)
+                            self.publish(frame, mode=mode, language=language)
                     except Exception as error:
                         self._warn_render(error)
         finally:
@@ -192,7 +192,7 @@ class FramePreview:
         if thread is None or not thread.is_alive():
             self.clear()
 
-    def publish(self, frame):
+    def publish(self, frame, *, mode=None, language=None):
         if not self._publish_lock.acquire(blocking=False):
             return False
         temporary = []
@@ -202,6 +202,10 @@ class FramePreview:
             with self._condition:
                 if self._stopped:
                     return False
+                mode = self._mode if mode is None else mode
+                language = self._locale if language is None else language
+                if (mode, language) != (self._mode, self._locale):
+                    return False
                 self._last_publish = time.monotonic()
             encoded = _encode_jpeg(frame)
             if not encoded or not self.requested():
@@ -210,12 +214,13 @@ class FramePreview:
                 "session_id": self.session_id,
                 "pid": os.getpid(),
                 "updated_at": time.time(),
-                "mode": self.mode(),
-                "locale": self.language(),
+                "mode": mode,
+                "locale": language,
             }
             with self._write_lock:
                 with self._condition:
-                    if self._stopped or not self._active:
+                    if (self._stopped or not self._active
+                            or (mode, language) != (self._mode, self._locale)):
                         return False
                 self.paths["image"].parent.mkdir(parents=True, exist_ok=True)
                 for key, content in (

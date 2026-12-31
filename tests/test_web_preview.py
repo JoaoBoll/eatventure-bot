@@ -14,6 +14,7 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
+from core.i18n import locale, locale_scope, t
 from core.preview import FramePreview, preview_paths
 from core.runtime import RuntimeControl
 
@@ -115,9 +116,22 @@ class WebPreviewTests(unittest.TestCase):
             self.assertTrue(self.preview.publish(self.frame))
         encoder.assert_called_once_with(".jpg", self.frame, [1, 75])
         self.assertEqual(replacements, [self.preview.paths["image"], self.preview.paths["metadata"]])
-        self.assertEqual(self.metadata(), {"session_id": "session-123", "pid": 4321, "updated_at": 1000.0})
+        self.assertEqual(self.metadata(), {"session_id": "session-123", "pid": 4321, "updated_at": 1000.0, "mode": "vision", "locale": "pt-BR"})
         self.assertEqual(self.preview.paths["image"].read_bytes(), b"simulated-frame")
         self.assertFalse(list(self.root.glob(".vision-*")))
+
+    def test_old_locale_is_not_published_after_lease_changes(self):
+        self.request(locale="en-US")
+        self.assertTrue(self.preview.requested())
+
+        def encode(frame):
+            self.request(locale="fr-FR")
+            self.monotonic.return_value = 10.3
+            return b"old-language"
+
+        with patch("core.preview._encode_jpeg", side_effect=encode):
+            self.assertFalse(self.preview.publish(self.frame, mode="vision", language="en-US"))
+        self.assertFalse(self.preview.paths["metadata"].exists())
 
     def test_publication_is_limited_to_twenty_frames_per_second(self):
         self.request()
@@ -201,9 +215,9 @@ class AsyncWebPreviewTests(unittest.TestCase):
         self.addCleanup(encoder.stop)
         self.addCleanup(self.preview.stop)
 
-    def request(self, duration=8):
+    def request(self, duration=8, **values):
         self.preview.paths["request"].write_text(json.dumps({
-            "session_id": "session-123", "expires_at": time.time() + duration,
+            "session_id": "session-123", "expires_at": time.time() + duration, **values,
         }), encoding="utf-8")
         self.assertTrue(self.preview.requested())
 
@@ -261,6 +275,29 @@ class AsyncWebPreviewTests(unittest.TestCase):
         self.assertEqual(encoded, [first, latest])
         self.assertEqual(len(set(thread_ids)), 1)
         self.assertNotEqual(thread_ids[0], threading.get_ident())
+
+    def test_clean_frame_does_not_render_overlay(self):
+        self.request(mode="clean", locale="fr-FR")
+        render = Mock()
+        self.assertTrue(self.preview.submit(object(), render))
+        self.assertTrue(self.wait_for(self.preview.paths["metadata"].exists))
+        render.assert_not_called()
+
+    def test_worker_renders_and_publishes_selected_locale(self):
+        self.request(locale="fr-FR")
+        rendered = []
+
+        def render(frame):
+            rendered.append((locale(), str(t("messages.ai_mode"))))
+            return frame
+
+        with locale_scope("en-US"):
+            self.assertTrue(self.preview.submit(object(), render))
+            self.assertTrue(self.wait_for(self.preview.paths["metadata"].exists))
+            self.assertEqual(locale(), "en-US")
+        self.assertEqual(rendered, [("fr-FR", "MODE : IA")])
+        metadata = json.loads(self.preview.paths["metadata"].read_text(encoding="utf-8"))
+        self.assertEqual(metadata["locale"], "fr-FR")
 
     def test_idle_worker_expires_lease_and_removes_snapshot(self):
         self.request(duration=0.6)

@@ -20,6 +20,7 @@ except ImportError as error:
     raise unittest.SkipTest("Testes do stream precisam de fastapi e httpx.") from error
 
 from core.device_profiles import ProfileStore
+from core.i18n import DEFAULT_LOCALE, locale, locale_scope
 from core.preview import preview_paths
 from dashboard.server import create_app, vision_stream_frames
 from dashboard.supervisor import BotSupervisor, _Run
@@ -30,6 +31,9 @@ class SupervisorStreamTests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
+        environment = patch.dict(os.environ, {"EATVENTURE_LOCALE": DEFAULT_LOCALE})
+        environment.start()
+        self.addCleanup(environment.stop)
         self.store = ProfileStore(self.root / "devices")
         self.store.save("phone", {"name": "Cozinha"})
         self.devices = SimpleNamespace(last_error=None, list=Mock(side_effect=AssertionError("ADB proibido.")))
@@ -54,9 +58,10 @@ class SupervisorStreamTests(unittest.TestCase):
         }), encoding="utf-8")
 
     def test_open_validates_process_and_renews_lease_without_adb(self):
-        self.assertEqual(self.supervisor.open_vision_stream("usb-1"), {"device_id": "phone", "session_id": "session-123"})
+        with locale_scope("fr-FR"):
+            self.assertEqual(self.supervisor.open_vision_stream("usb-1"), {"device_id": "phone", "session_id": "session-123"})
         lease = json.loads(self.paths["request"].read_text(encoding="utf-8"))
-        self.assertEqual(lease, {"session_id": "session-123", "expires_at": 1008})
+        self.assertEqual(lease, {"session_id": "session-123", "expires_at": 1008, "mode": "vision", "locale": "fr-FR"})
         self.devices.list.assert_not_called()
         self.process.poll.return_value = 0
         with self.assertRaises(RuntimeError):
@@ -86,6 +91,17 @@ class SupervisorStreamTests(unittest.TestCase):
                 self.frame(**metadata)
                 self.assertIsNone(self.supervisor.next_vision_frame("phone", "session-123"))
 
+    def test_stream_waits_for_matching_locale_and_mode(self):
+        with locale_scope("fr-FR"):
+            self.frame(locale="en-US")
+            self.assertIsNone(self.supervisor.next_vision_frame("phone", "session-123", renew=True))
+            lease = json.loads(self.paths["request"].read_text(encoding="utf-8"))
+            self.assertEqual(lease["locale"], "fr-FR")
+            self.frame(locale="fr-FR", mode="clean")
+            self.assertIsNone(self.supervisor.next_vision_frame("phone", "session-123"))
+            self.frame(locale="fr-FR", mode="vision")
+            self.assertIsNotNone(self.supervisor.next_vision_frame("phone", "session-123"))
+
     def test_stream_ends_when_process_exits_or_session_changes(self):
         self.process.poll.return_value = 0
         with self.assertRaises(RuntimeError):
@@ -111,6 +127,7 @@ class StreamGeneratorTests(unittest.IsolatedAsyncioTestCase):
             clock["value"] += 1.1
 
         async def in_thread(function, *args):
+            self.assertEqual(locale(), "fr-FR")
             return function(*args)
 
         with (
@@ -118,20 +135,20 @@ class StreamGeneratorTests(unittest.IsolatedAsyncioTestCase):
             patch("dashboard.server.asyncio", SimpleNamespace(sleep=sleep)),
             patch("starlette.concurrency.run_in_threadpool", new=in_thread),
         ):
-            chunks = [chunk async for chunk in vision_stream_frames(request, supervisor, "phone", "session")]
+            chunks = [chunk async for chunk in vision_stream_frames(request, supervisor, "phone", "session", "vision", "fr-FR")]
         body = b"".join(chunks)
         self.assertEqual(body.count(b"--frame\r\n"), 2)
         self.assertEqual(body.count(b"firstJPEG"), 1)
         self.assertEqual(body.count(b"latestJPEG"), 1)
         self.assertIn(b"Content-Length: 9\r\n\r\nfirstJPEG\r\n", body)
         self.assertIn(b"Content-Length: 10\r\n\r\nlatestJPEG\r\n", body)
-        self.assertEqual([call.args[-1] for call in supervisor.next_vision_frame.call_args_list], [False, False, True, False])
+        self.assertEqual([call.args[-2] for call in supervisor.next_vision_frame.call_args_list], [False, False, True, False])
         self.assertTrue(all(delay >= 0.05 - 1e-9 for delay in delays))
 
     async def test_disconnect_exits_without_reading_files(self):
         supervisor = SimpleNamespace(next_vision_frame=Mock())
         request = SimpleNamespace(is_disconnected=AsyncMock(return_value=True))
-        chunks = [chunk async for chunk in vision_stream_frames(request, supervisor, "phone", "session")]
+        chunks = [chunk async for chunk in vision_stream_frames(request, supervisor, "phone", "session", "vision")]
         self.assertEqual(chunks, [])
         supervisor.next_vision_frame.assert_not_called()
 
@@ -143,7 +160,7 @@ class StreamGeneratorTests(unittest.IsolatedAsyncioTestCase):
         request = SimpleNamespace(is_disconnected=AsyncMock(return_value=False))
         with patch("starlette.concurrency.run_in_threadpool", new=cancelled):
             with self.assertRaises(asyncio.CancelledError):
-                await anext(vision_stream_frames(request, supervisor, "phone", "session"))
+                await anext(vision_stream_frames(request, supervisor, "phone", "session", "vision"))
 
 
 class StreamApiTests(unittest.TestCase):

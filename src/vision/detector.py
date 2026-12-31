@@ -1,7 +1,7 @@
 """Detector por template matching: 2-stage search, ROI/category filters, NMS."""
 
 from pathlib import Path
-from core.i18n import t
+from core.i18n import display_code, localized, t
 from functools import partial
 
 import json
@@ -10,6 +10,7 @@ import queue
 import re
 import threading
 import time
+import unicodedata
 
 import cv2
 import numpy as np
@@ -2622,9 +2623,22 @@ class Detector:
     HUD_BAD = (0, 0, 255)
     HUD_NEUTRAL = (255, 255, 255)
 
+    @staticmethod
+    def _overlay_text(text):
+        # As fontes Hershey do OpenCV não desenham caracteres Unicode.
+        text = str(text).translate(str.maketrans({
+            "œ": "oe", "Œ": "OE", "’": "'", "‘": "'", "·": "-", "—": "-", "–": "-", "…": "...",
+        }))
+        text = "".join(
+            character for character in unicodedata.normalize("NFKD", text)
+            if not unicodedata.combining(character)
+        )
+        return text.encode("ascii", "replace").decode("ascii")
+
     def _hud_text(self, output, text, y, color, scale=0.8):
         """Texto com contorno escuro, legível sobre qualquer fundo do jogo."""
 
+        text = self._overlay_text(text)
         for thickness, text_color in (
             (5, (0, 0, 0)),
             (2, color),
@@ -2683,7 +2697,7 @@ class Detector:
                 cv2.addWeighted(red, 0.35, blocked, 0.65, 0, blocked)
             cv2.rectangle(output, (x1, y1), (x2, y2), (30, 30, 230), 2)
             cv2.putText(
-                output, t("messages.block_label", index=index), (x1 + 6, min(y2 - 6, y1 + 24)),
+                output, self._overlay_text(t("messages.block_label", index=index)), (x1 + 6, min(y2 - 6, y1 + 24)),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.6, (230, 230, 255), 2, cv2.LINE_AA,
             )
 
@@ -2719,7 +2733,7 @@ class Detector:
             if category == "food" and not from_model:
                 rotulo = self._base_name(detection["name"]).removesuffix(".png")
             else:
-                rotulo = category
+                rotulo = display_code("categories", category)
 
             linhas = [
                 linha
@@ -2748,7 +2762,7 @@ class Detector:
 
                     cv2.putText(
                         output,
-                        linha,
+                        self._overlay_text(linha),
                         (x, primeira_y + indice * 18),
                         cv2.FONT_HERSHEY_SIMPLEX,
                         0.5,
@@ -2880,7 +2894,7 @@ class Detector:
 
         if estado:
 
-            label = t("messages.state_hud", estado=estado)
+            label = t("messages.state_hud", estado=display_code("states", estado))
 
             procurados = stats.get("searched")
 
@@ -2961,7 +2975,7 @@ class Detector:
 
             self._hud_text(
                 output,
-                t("messages.vision_error_hud", value_1=erro[:48]),
+                t("messages.vision_error_hud", value_1=localized(erro)[:48]),
                 y,
                 self.HUD_BAD,
                 scale=0.6,

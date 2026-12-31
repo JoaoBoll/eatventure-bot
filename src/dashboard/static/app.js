@@ -144,6 +144,10 @@ async function setLocale(value) {
     renderDetailStatus();
     updatePending();
     renderVision(visionMode);
+    if (previous !== locale && visionWanted && visionShowDetails) {
+      stopVision();
+      startVision();
+    }
     renderLogLines();
     $("log-pause").textContent = logPaused ? t("web.resume") : t("web.pause");
   }

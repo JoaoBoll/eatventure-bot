@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
 from core.device_profiles import ProfileStore
+from core.i18n import locale, locale_scope
 from core.preview import preview_paths
 from dashboard.supervisor import BotSupervisor, DeviceManager, _Run, _network_address
 
@@ -324,7 +325,7 @@ def _preview_run(tmp_path):
 def _preview_files(paths, run, **metadata):
     paths["image"].write_bytes(b"simulated-jpeg-frame")
     paths["metadata"].write_text(json.dumps({
-        "session_id": run.session_id, "pid": run.process.pid, "updated_at": 999.0, **metadata,
+        "session_id": run.session_id, "pid": run.process.pid, "updated_at": 999.0, "locale": locale(), **metadata,
     }), encoding="utf-8")
 
 
@@ -340,7 +341,7 @@ def test_request_vision_atomically_creates_lease_for_current_session(tmp_path):
         assert Path(source).parent == paths["request"].parent
         assert json.loads(paths["request"].read_text(encoding="utf-8")) == old_request
         assert json.loads(Path(source).read_text(encoding="utf-8")) == {
-            "session_id": run.session_id, "expires_at": 1008.0,
+            "session_id": run.session_id, "expires_at": 1008.0, "mode": "vision", "locale": locale(),
         }
         replacements.append(Path(source))
         original_replace(source, destination)
@@ -354,7 +355,7 @@ def test_request_vision_atomically_creates_lease_for_current_session(tmp_path):
     assert len(replacements) == 1
     assert not replacements[0].exists()
     assert json.loads(paths["request"].read_text(encoding="utf-8")) == {
-        "session_id": run.session_id, "expires_at": 1008.0,
+        "session_id": run.session_id, "expires_at": 1008.0, "mode": "vision", "locale": locale(),
     }
     run.process.send_signal.assert_not_called()
 
@@ -367,7 +368,7 @@ def test_disabling_vision_expires_lease_and_clears_only_current_session(tmp_path
 
     assert result["enabled"] is False
     assert json.loads(paths["request"].read_text(encoding="utf-8")) == {
-        "session_id": run.session_id, "expires_at": 0,
+        "session_id": run.session_id, "expires_at": 0, "mode": "vision", "locale": locale(),
     }
     assert not paths["image"].exists()
     assert not paths["metadata"].exists()
@@ -418,7 +419,7 @@ def test_vision_frame_returns_current_image_and_renews_lease(tmp_path):
 
     assert frame == paths["image"]
     assert json.loads(paths["request"].read_text(encoding="utf-8")) == {
-        "session_id": run.session_id, "expires_at": 1008.0,
+        "session_id": run.session_id, "expires_at": 1008.0, "mode": "vision", "locale": locale(),
     }
 
 
@@ -433,6 +434,16 @@ def test_vision_frame_rejects_other_process_sessions_and_stale_metadata(tmp_path
     _preview_files(paths, run, **metadata)
     with patch("dashboard.supervisor.time.time", return_value=1000.0), pytest.raises(RuntimeError):
         supervisor.vision_frame("hardware-1")
+
+
+def test_vision_frame_rejects_previous_language(tmp_path):
+    supervisor, run, paths = _preview_run(tmp_path)
+    _preview_files(paths, run, locale="en-US")
+    with patch("dashboard.supervisor.time.time", return_value=1000.0), locale_scope("fr-FR"):
+        with pytest.raises(RuntimeError):
+            supervisor.vision_frame("hardware-1")
+        _preview_files(paths, run, locale="fr-FR")
+        assert supervisor.vision_frame("hardware-1") == paths["image"]
 
 
 def test_vision_frame_rejects_metadata_older_than_process_start(tmp_path):

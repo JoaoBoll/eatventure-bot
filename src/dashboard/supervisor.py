@@ -20,7 +20,7 @@ import time
 import uuid
 
 from core import config, log
-from core.i18n import SUPPORTED_LOCALES, Text, locale, localized, normalize_locale, t
+from core.i18n import DEFAULT_LOCALE, SUPPORTED_LOCALES, Text, locale, localized, t
 from core.block_regions import migrate_legacy_blocks
 from core.preview import FramePreview, preview_paths
 
@@ -1061,7 +1061,7 @@ class BotSupervisor:
                 "session_id": run.session_id,
                 "expires_at": time.time() + 8 if enabled else 0,
                 "mode": mode,
-                "locale": normalize_locale(locale()),
+                "locale": locale(),
             }
             temporary = None
             try:
@@ -1104,6 +1104,7 @@ class BotSupervisor:
             if (run.process.poll() is not None
                     or metadata.get("session_id") != run.session_id
                     or metadata.get("mode", "vision") != mode
+                    or (mode == "vision" and metadata.get("locale", DEFAULT_LOCALE) != locale())
                     or metadata.get("pid") != (run.worker_pid or run.process.pid)
                     or updated_at < run.started_at
                     or not -2 <= time.time() - updated_at <= 5
@@ -1254,6 +1255,8 @@ class BotSupervisor:
             worker_pid = run.worker_pid or run.process.pid
             if (metadata.get("session_id") != session_id
                     or metadata.get("pid") != worker_pid
+                    or metadata.get("mode", "vision") != mode
+                    or (mode == "vision" and metadata.get("locale", DEFAULT_LOCALE) != locale())
                     or updated_at < run.started_at
                     or not -2 <= time.time() - updated_at <= 5):
                 return None
